@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -39,7 +38,7 @@ sealed class TimerAlert {
 
 class ClassTimerViewModel(
     courseRepository: CourseRepository,
-    reminderRepository: ReminderRepository
+    private val reminderRepository: ReminderRepository
 ) : ViewModel() {
     private var tickerJob: Job? = null
     private var startEpochMillis: Long = 0L
@@ -63,25 +62,18 @@ class ClassTimerViewModel(
 
     fun timerState(courseId: Long): StateFlow<TimerUiState> {
         val remindersFlow = reminderRepository.observeByCourseId(courseId)
-        return combine(
-            courses,
-            remindersFlow,
-            _isRunning,
-            _isPaused,
-            _elapsedSeconds,
-            _triggeredIds,
-            _classEnded
-        ) { coursesList, reminders, isRunning, isPaused, elapsed, triggered, ended ->
+        return combine(courses, remindersFlow) { coursesList, reminders ->
             TimerUiState(
                 course = coursesList.find { it.id == courseId },
-                reminders = reminders,
-                isRunning = isRunning,
-                isPaused = isPaused,
-                elapsedSeconds = elapsed,
-                triggeredReminderIds = triggered,
-                classEnded = ended
+                reminders = reminders
             )
-        }.stateIn(
+        }
+            .combine(_isRunning) { state, isRunning -> state.copy(isRunning = isRunning) }
+            .combine(_isPaused) { state, isPaused -> state.copy(isPaused = isPaused) }
+            .combine(_elapsedSeconds) { state, elapsed -> state.copy(elapsedSeconds = elapsed) }
+            .combine(_triggeredIds) { state, triggered -> state.copy(triggeredReminderIds = triggered) }
+            .combine(_classEnded) { state, ended -> state.copy(classEnded = ended) }
+            .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = TimerUiState()
